@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MediCare Connect - Simulator IDOR Lab</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f4f6f9; color: #333; margin: 0; padding: 20px; }
+        .container { max-width: 800px; margin: 0 auto; background: white; padding: 30px; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h1 { color: #0056b3; border-bottom: 2px solid #0056b3; padding-bottom: 10px; }
+        .user-card { background: #e9ecef; padding: 15px; border-radius: 6px; margin-bottom: 20px; border-left: 5px solid #28a745; }
+        .mode-selector { margin-bottom: 20px; padding: 15px; background: #fff3cd; border-left: 5px solid #ffc107; border-radius: 6px; }
+        .url-bar { background: #333; color: #2ecc71; padding: 12px; border-radius: 6px; font-family: monospace; display: flex; align-items: center; margin-bottom: 20px; }
+        .url-bar input { background: transparent; border: none; color: #2ecc71; font-family: monospace; font-size: 16px; width: 100%; outline: none; }
+        .btn { background: #007bff; color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-size: 16px; font-weight: bold; }
+        .btn:hover { background: #0056b3; }
+        .output-box { border: 2px dashed #ccc; padding: 20px; border-radius: 6px; min-height: 150px; background: #fafafa; margin-top: 20px; }
+        .error { color: #dc3545; background: #f8d7da; padding: 15px; border-radius: 6px; border-left: 5px solid #dc3545; font-weight: bold; }
+        .success { color: #155724; background: #d4edda; padding: 15px; border-radius: 6px; border-left: 5px solid #28a745; }
+        .badge { background: #17a2b8; color: white; padding: 3px 8px; border-radius: 4px; font-size: 12px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>MediCare Connect — Laborator IDOR</h1>
+    <p>Utilizează acest mediu controlat pentru a simula Lucrarea 12 (Testarea Securității).</p>
+
+    <!-- Sesiune utilizator curent -->
+    <div class="user-card">
+        <strong>Utilizator Autentificat în Sesiune:</strong> Pacient A <span class="badge">ID Sesiune active: 105</span>
+        <br><small style="color: #666;">Notă: Aplicația crede că ești logat ca proprietarul rețetei 105.</small>
+    </div>
+
+    <!-- Selector Mod Sistem -->
+    <div class="mode-selector">
+        <label style="font-weight: bold;">Configurație Server de Backend:</label><br><br>
+        <input type="radio" id="vuln" name="security_mode" value="vulnerable" checked>
+        <label for="vuln" style="color: #dc3545; font-weight: bold; cursor: pointer;">🔓 Sistem Vulnerabil (Nu verifică drepturile/proprietarul)</label><br><br>
+        <input type="radio" id="secure" name="security_mode" value="secure">
+        <label for="secure" style="color: #28a745; font-weight: bold; cursor: pointer;">🛡️ Sistem Securizat (Validează Token Session vs Document ID)</label>
+    </div>
+
+    <!-- Simulare Bară URL din Browser / DevTools Request -->
+    <label style="font-weight: bold; display: block; margin-bottom: 5px;">Simulare URL / Request Endpoint:</label>
+    <div class="url-bar">
+        <span>https://medicareconnect.ro</span>
+        <input type="number" id="param_id" value="105" min="100" max="110">
+    </div>
+
+    <button class="btn" onclick="executeRequest()">Trimite Request (Apasă Enter)</button>
+
+    <!-- Rezultat Analiză QA -->
+    <h3>Fereastră Rezultat (Răspuns Server):</h3>
+    <div id="output" class="output-box">
+        <p style="color: #777; font-style: italic;">Apasă pe butonul de mai sus pentru a trimite cererea HTTP.</p>
+    </div>
+</div>
+
+<script>
+    // Baza de date fictivă din Microserviciul de Documente
+    const database = {
+        105: { proprietar: "Pacient A", document: "Retetă Medicală #105: Paracetamol 500mg, Repaus 3 zile." },
+        106: { proprietar: "Pacient B", document: "Raport Medical #106: Diagnostic Confidențial — Tratament Oncologic Sever." }
+    };
+
+    // Permite trimiterea cererii la apăsarea tastei Enter în input
+    document.getElementById('param_id').addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') {
+            executeRequest();
+        }
+    });
+
+    function executeRequest() {
+        const inputId = parseInt(document.getElementById('param_id').value);
+        const mode = document.querySelector('input[name="security_mode"]:checked').value;
+        const outputDiv = document.getElementById('output');
+        
+        // ID-ul utilizatorului extras în mod legitim din token-ul de sesiune (JWT)
+        const authenticatedUserId = 105; 
+
+        // Curățare output anterior
+        outputDiv.innerHTML = "";
+
+        // Validare dacă ID-ul solicitat există în sistemul nostru de test
+        if (!database[inputId]) {
+            outputDiv.innerHTML = `<div class="error">HTTP STATUS 404: Resursa cu ID-ul ${inputId} nu a fost găsită în baza de date.</div>`;
+            return;
+        }
+
+        if (mode === "vulnerable") {
+            // LOGICA VULNERABILĂ: Serverul livrează datele direct bazat pe parametrul din URL
+            let data = database[inputId];
+            
+            if (inputId === authenticatedUserId) {
+                outputDiv.innerHTML = `
+                    <div class="success">
+                        <strong>HTTP STATUS 200 OK (Acces Legitim)</strong><br><br>
+                        <strong>Fișier descărcat cu succes!</strong><br>
+                        <strong>Deținător:</strong> ${data.proprietar}<br>
+                        <strong>Conținut:</strong> <em>${data.document}</em>
+                    </div>`;
+            } else {
+                outputDiv.innerHTML = `
+                    <div class="error" style="background: #f8d7da; color: #721c24;">
+                        <strong>🚨 VULNERABILITATE IDOR CONFIRMATĂ! 🚨</strong><br><br>
+                        <strong>HTTP STATUS 200 OK (Acces Neautorizat)</strong><br>
+                        <strong>Deținător Document:</strong> ${data.proprietar} (Ar trebui să fie blocat pentru tine!)<br>
+                        <strong>Conținut Compromis:</strong> <em>${data.document}</em><br><br>
+                        <small><strong>Analiză QA:</strong> Pacientul A a putut accesa datele Pacientului B prin manipularea parametrului URL.</small>
+                    </div>`;
+            }
+        } else {
+            // LOGICA SECURIZATĂ (Remediere implementată): Serverul verifică proprietarul
+            if (inputId !== authenticatedUserId) {
+                outputDiv.innerHTML = `
+                    <div class="error">
+                        <strong>🛡️ ATAC BLOCAT DE SERVER (Sistem Securizat)</strong><br><br>
+                        <strong>HTTP STATUS 403 Forbidden</strong><br>
+                        <strong>Mesaj:</strong> Nu aveți permisiunea de a accesa această resursă.<br><br>
+                        <small style="color: #555;"><strong>Log de Securitate:</strong> Utilizatorul cu ID-ul 105 a încercat neautorizat să acceseze obiectul cu ID-ul ${inputId}. Incident raportat.</small>
+                    </div>`;
+            } else {
+                let data = database[inputId];
+                outputDiv.innerHTML = `
+                    <div class="success">
+                        <strong>HTTP STATUS 200 OK (Sistem Securizat)</strong><br><br>
+                        <strong>Fișier descărcat cu succes:</strong> ${data.document}
+                    </div>`;
+            }
+        }
+    }
+</script>
+
+</body>
+</html>
